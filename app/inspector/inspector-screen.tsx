@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { MessagesSquare } from "lucide-react";
+import { LogOut, MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CapabilityPanel } from "@/app/inspector/capability-panel";
 import { ConnectionForm } from "@/app/inspector/connection-form";
@@ -16,6 +16,7 @@ import {
   saveInspectorState,
   subscribeToInspectorError,
 } from "@/lib/inspector-storage";
+import { signOut } from "@/lib/auth";
 import { CALL_FAILURE } from "@/lib/mcp-request";
 
 const connectionKeys = new Set(["transport", "command", "argsText", "env", "url", "headers"]);
@@ -165,14 +166,20 @@ export function InspectorScreen() {
         <div>
           <h1 className="text-base font-semibold">MCP 인스펙터</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            서버를 추가해 도구, 프롬프트, 리소스를 시험합니다. 서버 설정은 Supabase에 저장되고, 연결 중이던 서버는 다시 연결합니다.
+            서버를 추가해 도구, 프롬프트, 리소스를 시험합니다. 서버 설정은 로그인한 계정에 저장되고, 연결 중이던 서버는 다시 연결합니다.
           </p>
           {storageError ? <p className="mt-1 text-sm text-destructive">{storageError}</p> : null}
         </div>
-        <Button variant="outline" nativeButton={false} render={<Link href="/" />}>
-          <MessagesSquare />
-          채팅
-        </Button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" nativeButton={false} render={<Link href="/" />}>
+            <MessagesSquare />
+            채팅
+          </Button>
+          <Button type="button" variant="outline" onClick={() => void signOut()}>
+            <LogOut />
+            로그아웃
+          </Button>
+        </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <ServerList

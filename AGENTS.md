@@ -22,7 +22,7 @@ Immutable:
 
 - Gemini와 MCP 호출은 서버 Route Handler에서만 한다. 클라이언트 컴포넌트에서 직접 호출하지 않는다.
 - API 키를 소스, 로그에 넣지 않는다. `NEXT_PUBLIC_`으로 LLM 키를 노출하지 않는다. Supabase는 `NEXT_PUBLIC_SUPABASE_URL`과 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`만 브라우저에서 쓴다.
-- 채팅 세션과 MCP 서버 설정은 Supabase에 저장한다. 브라우저 클라이언트는 `lib/supabase-client.ts`에만 두고, 서비스 롤 키, ORM, Supabase CLI는 추가하지 않는다.
+- 채팅방, 메시지, MCP 서버 설정은 로그인한 사용자만 Supabase에 저장한다. 익명 쓰기는 없다. 브라우저 클라이언트는 `lib/supabase-client.ts`에만 두고, 세션은 그 클라이언트에만 둔다. `cookies()`와 서버 세션 저장소, 서비스 롤 키, ORM, Supabase CLI는 추가하지 않는다.
 - 모든 소스 파일은 500줄을 넘기지 않는다. 넘기면 분리한다.
 - `next.config.ts`의 `cacheComponents`와 `partialPrefetching`을 끄지 않는다.
 - 이 저장소는 모노레포가 아니다. `pnpm-workspace.yaml`은 `allowBuilds`만 유지한다.
@@ -45,7 +45,7 @@ Don't:
 
 ## Project Context
 
-MCP 호스트이자 클라이언트인 AI 채팅 앱이다. MVP는 모델과 MCP 서버 선택, 채팅 타임라인, 최근 세션 하나다.
+MCP 호스트이자 클라이언트인 AI 채팅 앱이다. MVP는 이메일 로그인, 사용자별 채팅방, 모델과 MCP 서버 선택, 채팅 타임라인이다. 가입 뒤 메일을 확인하고, 비밀번호로 로그인한 뒤에만 채팅과 인스펙터를 연다.
 
 Tech stack: Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, shadcn/ui base-nova (`@base-ui/react`), Lucide, pnpm. LLM 기본 제공자는 Gemini이며 다른 제공자는 서버 어댑터로만 추가한다.
 

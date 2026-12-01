@@ -1,4 +1,5 @@
 import type { ChatMessage } from "@/lib/chat-types"
+import { noteRoomActivity } from "@/lib/chat-rooms"
 import { browserSupabase } from "@/lib/supabase-client"
 
 const STORAGE_KEY = "ai-chat-app:session"
@@ -24,12 +25,20 @@ type MessageRow = {
   chat_tool_calls: ToolRow[] | null
 }
 
+type PendingWrite = {
+  roomId: string
+  messages: ChatMessage[]
+}
+
 let snapshot: ChatMessage[] = EMPTY_MESSAGES
+let roomId: string | null = null
+let generation = 0
 let hydrated = false
 let hydratePromise: Promise<void> | null = null
-let pendingMessages: ChatMessage[] | null = null
+let pendingWrite: PendingWrite | null = null
 let writing = false
 let storageError: string | null = null
+const roomTitles = new Map<string, string>()
 const listeners = new Set<() => void>()
 const errorListeners = new Set<() => void>()
 
@@ -156,75 +165,119 @@ function messagesFromRows(rows: MessageRow[]) {
   return parseStored(JSON.stringify(raw))
 }
 
-async function loadRemote(): Promise<ChatMessage[] | null> {
+async function loadRemote(id: string): Promise<ChatMessage[] | null> {
   const { data, error } = await browserSupabase()
     .from("chat_messages")
     .select("id, position, role, content, notes, chat_tool_calls(id, position, server, name, arguments, status, detail)")
+    .eq("room_id", id)
     .order("position")
   if (error || !Array.isArray(data)) return null
   return messagesFromRows(data as MessageRow[])
 }
 
-async function writeMessages(messages: ChatMessage[]) {
-  const { error } = await browserSupabase().rpc("replace_chat_session", { messages })
+async function userHasMessages() {
+  const { count, error } = await browserSupabase()
+    .from("chat_messages")
+    .select("id", { count: "exact", head: true })
+  if (error) return true
+  return (count ?? 0) > 0
+}
+
+async function writeMessages(id: string, messages: ChatMessage[]) {
+  const { error } = await browserSupabase().rpc("replace_room_messages", { room_id: id, messages })
   return !error
 }
 
-async function persist(messages: ChatMessage[]) {
-  pendingMessages = messages
+function titleFrom(messages: ChatMessage[]) {
+  const first = messages.find((message) => message.role === "user" && message.content.trim())
+  if (!first) return null
+  return first.content.trim().replace(/\s+/g, " ").slice(0, 40)
+}
+
+async function touchRoom(write: PendingWrite) {
+  const title = titleFrom(write.messages)
+  const updatedAt = new Date().toISOString()
+  if (title && roomTitles.get(write.roomId) !== title) {
+    const { error } = await browserSupabase()
+      .from("chat_rooms")
+      .update({ title, updated_at: updatedAt })
+      .eq("id", write.roomId)
+    if (!error) {
+      roomTitles.set(write.roomId, title)
+      noteRoomActivity(write.roomId, title)
+    }
+    return
+  }
+  const { error } = await browserSupabase().from("chat_rooms").update({ updated_at: updatedAt }).eq("id", write.roomId)
+  if (!error) noteRoomActivity(write.roomId)
+}
+
+async function persist(write: PendingWrite) {
+  pendingWrite = write
   if (writing) return
   writing = true
   try {
-    while (pendingMessages) {
-      const next = pendingMessages
-      pendingMessages = null
+    while (pendingWrite) {
+      const next = pendingWrite
+      pendingWrite = null
       try {
-        const saved = await writeMessages(next)
-        if (pendingMessages) continue
-        setStorageError(saved ? null : SAVE_FAILURE)
+        const saved = await writeMessages(next.roomId, next.messages)
+        if (pendingWrite) continue
+        if (!saved) {
+          setStorageError(SAVE_FAILURE)
+          continue
+        }
+        setStorageError(null)
+        await touchRoom(next)
       } catch {
-        if (pendingMessages) continue
+        if (pendingWrite) continue
         setStorageError(SAVE_FAILURE)
       }
     }
   } finally {
     writing = false
-    if (pendingMessages) void persist(pendingMessages)
+    if (pendingWrite) void persist(pendingWrite)
   }
 }
 
-async function hydrate() {
+async function hydrate(id: string) {
+  const ticket = generation
+  const currentRoom = () => roomId === id && generation === ticket
   try {
-    const remote = await loadRemote()
+    const remote = await loadRemote(id)
+    if (!currentRoom()) return
     if (!remote) {
       setStorageError(SAVE_FAILURE)
       return
     }
-    if (remote.length === 0) {
+    let next = remote
+    if (remote.length === 0 && !(await userHasMessages())) {
       const local = parseStored(readLocal())
+      if (!currentRoom()) return
       if (local.length > 0) {
-        const saved = await writeMessages(local)
+        const saved = await writeMessages(id, local)
+        if (!currentRoom()) return
         if (!saved) {
           setStorageError(SAVE_FAILURE)
           return
         }
-        snapshot = local
+        next = local
+        await touchRoom({ roomId: id, messages: local })
+        removeLocal()
       }
-    } else {
-      snapshot = remote
     }
-    removeLocal()
+    if (!currentRoom()) return
+    snapshot = next
     hydrated = true
     setStorageError(null)
     emit()
   } catch {
-    setStorageError(SAVE_FAILURE)
+    if (roomId === id) setStorageError(SAVE_FAILURE)
   }
 }
 
 export function subscribeToSession(listener: () => void) {
   listeners.add(listener)
-  void ensureSession()
   return () => {
     listeners.delete(listener)
   }
@@ -246,13 +299,40 @@ export function isSessionReady() {
 }
 
 export function ensureSession() {
+  if (!roomId) return Promise.resolve()
   if (hydrated) return Promise.resolve()
   if (!hydratePromise) {
-    hydratePromise = hydrate().finally(() => {
-      hydratePromise = null
+    const current = roomId
+    const ticket = generation
+    hydratePromise = hydrate(current).finally(() => {
+      if (ticket === generation) hydratePromise = null
     })
   }
   return hydratePromise
+}
+
+export function openRoom(id: string) {
+  if (roomId === id && (hydrated || hydratePromise)) return ensureSession()
+  generation += 1
+  roomId = id
+  hydrated = false
+  snapshot = EMPTY_MESSAGES
+  pendingWrite = null
+  hydratePromise = null
+  emit()
+  return ensureSession()
+}
+
+export function resetChatStorage() {
+  generation += 1
+  roomId = null
+  hydrated = false
+  snapshot = EMPTY_MESSAGES
+  pendingWrite = null
+  hydratePromise = null
+  roomTitles.clear()
+  emit()
+  setStorageError(null)
 }
 
 export function getSessionSnapshot() {
@@ -264,8 +344,8 @@ export function getServerSession() {
 }
 
 export function saveSession(messages: ChatMessage[]) {
-  if (!hydrated) return
+  if (!hydrated || !roomId) return
   snapshot = messages
   emit()
-  void persist(storedMessages(messages))
+  void persist({ roomId, messages: storedMessages(messages) })
 }

@@ -34,6 +34,7 @@ type SettingsRow = {
 }
 
 let state: StoredState = { servers: [], selectedId: null }
+let epoch = 0
 let hydrated = false
 let hydratePromise: Promise<boolean> | null = null
 let pendingState: StoredState | null = null
@@ -54,6 +55,15 @@ export function subscribeToInspectorError(listener: () => void) {
 
 export function getInspectorStorageError() {
   return storageError
+}
+
+export function resetInspectorStorage() {
+  epoch += 1
+  state = { servers: [], selectedId: null }
+  hydrated = false
+  hydratePromise = null
+  pendingState = null
+  setStorageError(null)
 }
 
 export function ensureInspectorState() {
@@ -83,6 +93,7 @@ function setStorageError(message: string | null) {
 }
 
 async function hydrate() {
+  const ticket = epoch
   try {
     const remote = await loadRemote()
     if (!remote) {
@@ -98,23 +109,25 @@ async function hydrate() {
           return false
         }
         state = local
+        removeLocal()
       } else {
         state = remote
       }
     } else {
       state = remote
     }
-    removeLocal()
+    if (ticket !== epoch) return false
     hydrated = true
     setStorageError(null)
     return true
   } catch {
-    setStorageError(SAVE_FAILURE)
+    if (ticket === epoch) setStorageError(SAVE_FAILURE)
     return false
   }
 }
 
 async function persist(stored: StoredState) {
+  const ticket = epoch
   pendingState = stored
   if (writing) return
   writing = true
@@ -124,16 +137,16 @@ async function persist(stored: StoredState) {
       pendingState = null
       try {
         const saved = await writeState(next.servers, next.selectedId)
-        if (pendingState) continue
+        if (ticket !== epoch || pendingState) continue
         setStorageError(saved ? null : SAVE_FAILURE)
       } catch {
-        if (pendingState) continue
+        if (ticket !== epoch || pendingState) continue
         setStorageError(SAVE_FAILURE)
       }
     }
   } finally {
     writing = false
-    if (pendingState) void persist(pendingState)
+    if (ticket === epoch && pendingState) void persist(pendingState)
   }
 }
 
@@ -146,7 +159,7 @@ async function loadRemote(): Promise<StoredState | null> {
         "id, position, name, transport, command, args_text, url, status, mcp_server_pairs(id, kind, position, pair_key, pair_value)",
       )
       .order("position"),
-    supabase.from("app_settings").select("selected_server_id").eq("id", 1).maybeSingle(),
+    supabase.from("user_settings").select("selected_server_id").maybeSingle(),
   ])
   if (serversResult.error || settingsResult.error || !Array.isArray(serversResult.data)) return null
   const settings = settingsResult.data as SettingsRow | null

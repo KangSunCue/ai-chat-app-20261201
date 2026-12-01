@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Cable, RotateCcw, Send, Square, Trash2 } from "lucide-react";
+import { Cable, LogOut, RotateCcw, Send, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ChatSidebar } from "@/app/chat-sidebar";
@@ -17,11 +17,14 @@ import {
   getInspectorStorageError,
   subscribeToInspectorError,
 } from "@/lib/inspector-storage";
+import { signOut } from "@/lib/auth";
+import { getActiveRoomId, subscribeToRooms } from "@/lib/chat-rooms";
 import {
   getServerSession,
   getSessionSnapshot,
   getStorageError,
   isSessionReady,
+  openRoom,
   saveSession,
   subscribeToSession,
   subscribeToStorageError,
@@ -46,12 +49,25 @@ export function ChatScreen({ model }: ChatScreenProps) {
   const [waited, setWaited] = useState(0);
   const [bottom, setBottom] = useState<HTMLDivElement | null>(null);
   const [mcpNames, setMcpNames] = useState<string[]>([]);
+  const roomId = useSyncExternalStore(subscribeToRooms, getActiveRoomId, () => null);
   const abortRef = useRef<AbortController | null>(null);
   const requestRef = useRef(0);
+  const roomRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => abortRef.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (roomRef.current && roomRef.current !== roomId) {
+      requestRef.current += 1;
+      abortRef.current?.abort();
+      setStreaming(false);
+      setStreamingId(null);
+    }
+    roomRef.current = roomId;
+    if (roomId) void openRoom(roomId);
+  }, [roomId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,6 +101,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
     const requestId = requestRef.current + 1;
     requestRef.current = requestId;
     const assistantId = crypto.randomUUID();
+    const startedRoom = roomRef.current;
     const controller = new AbortController();
     abortRef.current = controller;
     updateMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
@@ -113,6 +130,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
       }
 
       await readSse(response, (event, data) => {
+        if (roomRef.current !== startedRoom) return;
         if (event === "status" || event === "done") return;
         if (event === "notice") {
           const note = textField(data, "message");
@@ -156,7 +174,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
       setError(visibleError(caught));
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
-      if (requestRef.current !== requestId) return;
+      if (requestRef.current !== requestId || roomRef.current !== startedRoom) return;
       setStreaming(false);
       setStreamingId(null);
       setWaited(0);
@@ -204,7 +222,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
 
   return (
     <div className="flex h-dvh text-foreground">
-      <ChatSidebar messages={messages} />
+      <ChatSidebar />
       <div className="flex min-w-0 flex-1 flex-col">
       <header className="shrink-0 border-b border-border px-4 py-3">
         <div className="mx-auto flex w-full max-w-3xl items-start justify-between gap-3">
@@ -226,10 +244,14 @@ export function ChatScreen({ model }: ChatScreenProps) {
               <Trash2 />
               대화 지우기
             </Button>
+            <Button type="button" variant="outline" onClick={() => void signOut()}>
+              <LogOut />
+              로그아웃
+            </Button>
           </div>
         </div>
         <p className="mx-auto mt-2 max-w-3xl text-xs text-muted-foreground">
-          대화는 이 Supabase 프로젝트에 저장됩니다. 민감한 내용은 입력하지 마세요.
+          대화는 로그인한 계정의 채팅방에 저장됩니다. 민감한 내용은 입력하지 마세요.
         </p>
         {storageError || inspectorError ? (
           <p className="mx-auto mt-2 max-w-3xl text-xs text-destructive">{storageError ?? inspectorError}</p>

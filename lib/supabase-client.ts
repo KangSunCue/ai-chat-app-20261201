@@ -9,8 +9,8 @@ export function browserSupabase(): SupabaseClient {
   if (!url || !key) throw new Error("Supabase 설정이 없습니다.")
   client = createClient(url, key, {
     auth: {
-      persistSession: false,
-      autoRefreshToken: false,
+      persistSession: true,
+      autoRefreshToken: true,
       detectSessionInUrl: false,
     },
   })
