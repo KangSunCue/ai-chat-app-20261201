@@ -203,7 +203,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
   }
 
   return (
-    <div className="flex h-dvh bg-background text-foreground">
+    <div className="flex h-dvh text-foreground">
       <ChatSidebar messages={messages} />
       <div className="flex min-w-0 flex-1 flex-col">
       <header className="shrink-0 border-b border-border px-4 py-3">

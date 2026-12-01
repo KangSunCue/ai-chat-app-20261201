@@ -160,7 +160,7 @@ export function InspectorScreen() {
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex h-dvh flex-col overflow-hidden text-foreground">
       <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div>
           <h1 className="text-base font-semibold">MCP 인스펙터</h1>

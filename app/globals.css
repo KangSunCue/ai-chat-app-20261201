@@ -122,7 +122,19 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
+    background-color: #ff5f6d;
+    background-image: linear-gradient(
+      135deg,
+      #ff5f6d 0%,
+      #ff9f43 18%,
+      #feca57 34%,
+      #1dd1a1 50%,
+      #54a0ff 66%,
+      #5f27cd 82%,
+      #ff6b81 100%
+    );
+    background-attachment: fixed;
   }
   html {
     @apply font-sans;

@@ -15,7 +15,7 @@ export function ChatSidebar({ messages }: ChatSidebarProps) {
   }
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-border bg-background">
+    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-border">
       <div className="shrink-0 border-b border-border px-4 py-3">
         <h2 className="text-sm font-semibold">기록</h2>
       </div>
